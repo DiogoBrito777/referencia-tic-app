@@ -1,5 +1,6 @@
 # Bibliotecas do app (testado com Python 3.14 e as versões abaixo)
-streamlit>=1.50
+# versão fixa: a testada; atualizar só depois de rodar os testes
+streamlit==1.67.0
 pandas>=2.0
 requests>=2.31
 pdfplumber>=0.11

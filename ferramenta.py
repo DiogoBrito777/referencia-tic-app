@@ -153,7 +153,8 @@ def get(url, params=None, binario=False):
                 raise PortalFora(f"HTTP {r.status_code}: possível bloqueio do portal. Parei para não insistir.")
             if r.status_code >= 500 or r.status_code == 429:
                 ultimo = f"HTTP {r.status_code}"
-                time.sleep(5 * t)
+                if t < TENTATIVAS:   # A08: não espera depois da ÚLTIMA tentativa (a espera só serve para tentar de novo)
+                    time.sleep(5 * t)
                 continue
             if r.status_code == 204:
                 return 204, (b"" if binario else None), r.headers
@@ -170,7 +171,8 @@ def get(url, params=None, binario=False):
             contar("falhagrupo:" + grupo(url))
             with LOG.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"ts": agora(), "url": url, "tentativa": t, "erro": ultimo}) + "\n")
-            time.sleep(5 * t)
+            if t < TENTATIVAS:   # A08: idem
+                time.sleep(5 * t)
     mensagem = f"o portal não respondeu após {TENTATIVAS} tentativas ({ultimo}): {url}"
     if ultimo == "HTTP 429":  # limite de taxa: não contornar, a busca para
         raise PortalFora(mensagem)
@@ -1125,7 +1127,7 @@ def juntar_buscas(resumos):
     with nome_arq.open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=campos, delimiter=";")
         w.writeheader()
-        w.writerows(todas)
+        w.writerows([linha_csv_segura(l) for l in todas])   # A02: texto que começa com = + - @ leva ' na frente
     junto = {**somas, "arquivo": str(nome_arq), "produto": resumos[0].get("produto", ""), "pedidos": resumos[0].get("pedidos", {}),
              "entrada": " + ".join(r.get("entrada", "") for r in resumos), "fonte": resumos[0].get("fonte", ""),
              "linhas_salvas": len(todas), "buscas_juntadas": [r["arquivo"] for r in resumos]}
@@ -1176,7 +1178,7 @@ def salvar_busca(linhas, pedidos, nome_base, produto, cont, inicio, extras=()):
     with nome_arq.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, delimiter=";")
         w.writeheader()
-        w.writerows(linhas)
+        w.writerows([linha_csv_segura(l) for l in linhas])   # A02 (o CSV é gravado neutralizado; as linhas em memória não mudam)
     resumo = {"arquivo": str(nome_arq), "produto": produto, "pedidos": pedidos, **cont, "linhas_salvas": len(linhas),
               "descricoes_com_valor": {nome: sum(1 for l in linhas if "não informado" not in l.get(nome, "")) for nome in pedidos},
               "chamadas": STATS.get("chamadas", 0), "falhas": STATS.get("falhas", 0),
@@ -1382,7 +1384,8 @@ def opcao_3_baixar():
         if outros and pergunta(f"  Baixar também os {outros} outros? (s/N): ").lower() == "s":
             escolhidos = ativos
         for a in escolhidos:
-            url = a.get("url") or f"{base}/arquivos/{a.get('sequencialDocumento')}"
+            seq = nome_seguro(a.get("sequencialDocumento"))   # A03: só dígitos/letras/_- no nome do arquivo e na URL montada
+            url = a.get("url") or f"{base}/arquivos/{seq}"
             st, corpo, hd = get(url, binario=True)
             if st != 200 or not corpo:
                 print(f"  {a.get('titulo')}: HTTP {st}, não baixado")
@@ -1390,14 +1393,20 @@ def opcao_3_baixar():
             m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', hd.get("Content-Disposition", ""))
             nome = urllib.parse.unquote_plus(m.group(1)) if m else (a.get("titulo") or "arquivo")
             nome = re.sub(r'[\\/:*?"<>|]', "_", nome)[:120]
-            tipo = "pdf" if corpo[:5] == b"%PDF-" else "zip" if corpo[:2] == b"PK" else "rar" if corpo[:4] == b"Rar!" else "outro"
-            alvo = destino / f"{a.get('sequencialDocumento')}_{nome}"
+            tipo = tipo_do_corpo(corpo, nome)   # A04: .docx/.xlsx/.pptx começam com PK mas NÃO são zip para extrair
+            alvo = destino / f"{seq}_{nome}"
             if not alvo.suffix and tipo != "outro":
                 alvo = alvo.with_suffix("." + tipo)
+            livre = caminho_livre(alvo)       # A04: nunca sobrescreve em silêncio
+            if livre != alvo:
+                print(f"  já existia {alvo.name}; este foi salvo como {livre.name}")
+                alvo = livre
             alvo.write_bytes(corpo)
             print(f"  baixado: {alvo.name} ({tipo}, {len(corpo):,} bytes)")
             if tipo == "zip":
                 extrair_zip(alvo, destino / (alvo.stem + "_extraido"))
+            elif tipo == "outro" and corpo[:2] == b"PK" and alvo.suffix.lower() == ".zip":
+                _aviso_zip(f"não foi possível abrir {alvo.name} (arquivo corrompido ou incompleto).")
             elif tipo == "rar":
                 print("    RAR: não extraído (precisa de programa externo); abra manualmente.")
         print(f"Documentos em: {destino}")
@@ -1473,26 +1482,165 @@ def eh_principal(a):
     return bool(re.search(r"(?<![a-z])(edital|termo de referencia|tr|etp|estudo tecnico|especificac)", titulo)) and not re.search(r"proposta|habilitac|diligencia|recurso|despacho|suspens", titulo)
 
 
-def extrair_zip(zip_path, pasta):
-    """Extrai o ZIP sem deixar arquivo sair da pasta (ignora caminhos absolutos e '..'); limite de 500 MB."""
-    pasta.mkdir(exist_ok=True)
-    total = 0
-    with zipfile.ZipFile(zip_path) as z:
+# ----------------------------------------------------------------- Pedido 40: segurança de arquivos/CSV e texto da tela
+FORMULA_INICIO = ("=", "+", "-", "@")
+_NUMERO_TEXTO = re.compile(r"^[+-]?\d+([.,]\d+)?$")
+
+
+def neutralizar_formula(v):
+    """A02: texto que começa com = + - @ vira texto no Excel/Calc se levar ' na frente. Número de verdade (int/float) e texto que é só um número
+    (ex.: '-5') não mudam: preço negativo é número, não fórmula."""
+    if isinstance(v, str) and v[:1] in FORMULA_INICIO and not _NUMERO_TEXTO.match(v):
+        return "'" + v
+    return v
+
+
+def linha_csv_segura(linha):
+    """Copia da linha do CSV com cada texto neutralizado (a linha original, na memória, não muda)."""
+    return {k: neutralizar_formula(v) for k, v in linha.items()}
+
+
+def nome_seguro(valor, padrao="sem_id"):
+    """A03: só dígitos, letras, '_' e '-' (nada de separador de pasta, '..' nem ponto) para entrar no nome do arquivo."""
+    return re.sub(r"[^0-9A-Za-z_-]", "", str(valor if valor is not None else "")) or padrao
+
+
+def caminho_livre(alvo):
+    """A04: se o arquivo já existe, devolve o mesmo nome com sufixo _2, _3... (nunca sobrescreve em silêncio)."""
+    alvo = Path(alvo)
+    if not alvo.exists():
+        return alvo
+    n = 2
+    while True:
+        novo = alvo.with_name(f"{alvo.stem}_{n}{alvo.suffix}")
+        if not novo.exists():
+            return novo
+        n += 1
+
+
+EXTENSOES_OFFICE = {".docx": "docx", ".xlsx": "xlsx", ".pptx": "pptx"}
+
+
+def tipo_do_corpo(corpo, nome=""):
+    """A04: tipo do arquivo baixado. 'PK' sozinho NÃO basta: .docx/.xlsx/.pptx também começam com PK. É 'zip' só se a estrutura não for de documento Office
+    (sem [Content_Types].xml) e a extensão do nome não for de Office."""
+    if corpo[:5] == b"%PDF-":
+        return "pdf"
+    if corpo[:4] == b"Rar!":
+        return "rar"
+    if corpo[:2] == b"PK":
+        ext = Path(nome).suffix.lower()
+        try:
+            with zipfile.ZipFile(io.BytesIO(corpo)) as z:
+                nomes = set(z.namelist())
+        except zipfile.BadZipFile:
+            return EXTENSOES_OFFICE.get(ext, "outro")
+        if "[Content_Types].xml" in nomes:
+            return "docx" if "word/document.xml" in nomes else "xlsx" if any(n.startswith("xl/") for n in nomes) else "pptx" if any(n.startswith("ppt/") for n in nomes) else EXTENSOES_OFFICE.get(ext, "docx")
+        return EXTENSOES_OFFICE.get(ext, "zip")
+    return "outro"
+
+
+_SEG = r"[^\s\\/:*?\"<>|]+"                      # um trecho do caminho (sem espaço, separador nem caractere proibido)
+_CAMINHO_WIN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\{1,2}|/)(?:" + _SEG + r"(?: " + _SEG + r")?(?:\\{1,2}|/))*" + r"[^\s\\/:*?\"<>|(]*")   # C:\..., também com \\ (JSON); aceita 1 espaço dentro de uma pasta ('Meu Drive')
+_CAMINHO_UNIX = re.compile(r"(?<![\w.:])/(?:mount|home|tmp|app|var|usr|root|opt|srv|mnt|Users)(?:/[^\s/\"'<>|*?:]+)+")
+
+
+def sem_caminho(texto):
+    """Item 8: troca caminho interno do servidor (C:\\..., /mount/..., /home/...) só pelo nome da última pasta/arquivo. Texto sem caminho não muda."""
+    def ultimo(m):
+        partes = [p for p in re.split(r"[\\/]+", m.group(0)) if p]
+        return (partes[-1].strip() if partes else "") or "(pasta do app)"
+    return _CAMINHO_UNIX.sub(ultimo, _CAMINHO_WIN.sub(ultimo, str(texto)))
+
+
+LIMITE_ZIP_BYTES = 500 * 1024 * 1024   # soma do que é extraído nos 2 níveis de um download
+LIMITE_ZIP_ARQUIVOS = 200              # idem, em número de arquivos
+LIMITE_CAMINHO = 240                   # caracteres do caminho completo (o Windows costuma parar em 260)
+NOME_SUBPASTA_ZIP = 12                 # a subpasta do zip de dentro usa só o começo do nome
+
+
+def _aviso_zip(texto):
+    print(f"    AVISO ZIP: {texto}")     # a tela mostra toda linha 'AVISO ZIP:'
+
+
+def _caber_no_caminho(alvo):
+    """Encurta o nome (mantém a extensão) para o caminho completo caber em LIMITE_CAMINHO. None se nem assim couber. Sobram 4 caracteres para o sufixo _2."""
+    sobra = len(str(alvo)) - (LIMITE_CAMINHO - 4)
+    if sobra <= 0:
+        return alvo
+    resto = alvo.stem[:max(0, len(alvo.stem) - sobra)].rstrip(" .")
+    return alvo.with_name(resto + alvo.suffix) if resto else None
+
+
+def _eh_zip_de_dentro(arquivo):
+    """Arquivo .zip extraído que deve ser aberto (um Word/Excel com nome .zip não é)."""
+    if arquivo.suffix.lower() != ".zip":
+        return False
+    try:
+        with zipfile.ZipFile(arquivo) as z:
+            return "[Content_Types].xml" not in z.namelist()
+    except Exception:
+        _aviso_zip(f"não foi possível abrir {arquivo.name} (arquivo corrompido ou incompleto).")
+        return False
+
+
+def extrair_zip(zip_path, pasta, nivel=1, conta=None):
+    """Extrai o ZIP e, no máximo, UM nível de zip dentro dele. Entrada com '..' ou caminho absoluto é recusada; há limite de tamanho total e de número
+    de arquivos (somados nos 2 níveis). Zip corrompido vira aviso, nunca exceção."""
+    conta = conta if conta is not None else {"bytes": 0, "arquivos": 0, "parou": False}
+    try:
+        pasta.mkdir(exist_ok=True)
+        z = zipfile.ZipFile(zip_path)
+    except Exception:
+        _aviso_zip(f"não foi possível abrir {Path(zip_path).name} (arquivo corrompido ou incompleto).")
+        return
+    raiz = pasta.resolve()
+    de_dentro = []
+    with z:
         for info in z.infolist():
             if info.is_dir():
                 continue
-            total += info.file_size
-            if total > 500 * 1024 * 1024:
-                print("    ZIP grande demais; extração interrompida.")
-                break
             nome = info.filename.replace("\\", "/")
-            alvo = (pasta / nome).resolve()
-            if not str(alvo).startswith(str(pasta.resolve())):
+            alvo = (raiz / nome).resolve()
+            if ".." in nome.split("/") or nome.startswith("/") or re.match(r"[A-Za-z]:", nome) or alvo == raiz or not alvo.is_relative_to(raiz):   # A01
+                _aviso_zip(f"entrada recusada (sairia da pasta): {info.filename}")
                 continue
-            alvo.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(info) as src, alvo.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
-            print(f"    extraído: {alvo.relative_to(pasta)}")
+            if conta["arquivos"] + 1 > LIMITE_ZIP_ARQUIVOS or conta["bytes"] + info.file_size > LIMITE_ZIP_BYTES:
+                _aviso_zip(f"limite atingido ({LIMITE_ZIP_ARQUIVOS} arquivos ou {LIMITE_ZIP_BYTES // (1024 * 1024)} MB). A extração parou; "
+                           "há arquivos do zip que não foram extraídos.")
+                conta["parou"] = True
+                break
+            alvo = _caber_no_caminho(alvo)
+            if alvo is None:
+                _aviso_zip(f"não extraído (caminho com mais de {LIMITE_CAMINHO} caracteres): {info.filename}")
+                continue
+            if info.flag_bits & 1:
+                _aviso_zip(f"{info.filename} tem senha e não foi extraído.")
+                continue
+            alvo = caminho_livre(alvo)                            # A04: duas entradas com o mesmo nome não se sobrescrevem
+            try:
+                alvo.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as src, alvo.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            except Exception as e:                                # CRC errado, senha, compressão não suportada, disco
+                _aviso_zip(f"não foi possível extrair {info.filename} ({type(e).__name__}).")
+                if alvo.is_file():
+                    alvo.unlink()
+                continue
+            conta["arquivos"] += 1
+            conta["bytes"] += info.file_size
+            print(f"    extraído: {alvo.relative_to(raiz)}")
+            if _eh_zip_de_dentro(alvo):
+                de_dentro.append(alvo)
+    for interno in de_dentro:
+        if conta["parou"]:
+            break
+        if nivel >= 2:
+            _aviso_zip(f"{interno.name} não foi aberto: o app abre só um zip dentro de outro.")
+            continue
+        sub = caminho_livre(interno.parent / (interno.stem[:NOME_SUBPASTA_ZIP].rstrip(" .") or "zip"))
+        extrair_zip(interno, sub, nivel + 1, conta)
 
 
 # ----------------------------------------------------------------- documentos recortáveis (PDF e Word)

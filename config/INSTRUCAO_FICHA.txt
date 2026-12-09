@@ -7,7 +7,10 @@ REGRAS
 4. Se o documento tiver vários itens (por exemplo monitor, notebook e TV), use só a parte do item pedido.
 5. Garantia DO PRODUTO é a garantia do equipamento (fabricante, on-site, defeitos). NÃO confunda com "garantia da contratação", "garantia de execução" ou "garantia da proposta", que são valores depositados pela empresa.
 6. Ignore tabelas de pesquisa de preços ou de "contratações similares" de outros órgãos: elas citam itens que não são o objeto desta compra.
-7. Ano do documento: o ano em que ESTE documento foi feito ou publicado (cabeçalho, assinatura, número do pregão). Não use o ano de uma lei, decreto ou instrução normativa citada.
+7. Ano do documento: o ano em que ESTE documento foi feito ou publicado (cabeçalho, assinatura, número do pregão: veja a regra 10). Não use o ano de uma lei, decreto ou instrução normativa citada.
+8. Se o valor for "não encontrado", deixe Página e Trecho literal VAZIOS.
+9. Se mais de um item do documento servir para o item pedido, preencha só UM e copie o trecho dele. Nunca junte dois trechos: cada trecho deve existir inteiro, sozinho, no texto colado.
+10. Ano do documento: um único ano, com 4 dígitos (se houver número de pregão, use o ano dele).
 
 FICHA (responda só com esta tabela, uma linha por campo)
 | Campo | Valor | Página | Trecho literal |

@@ -784,6 +784,65 @@ def _eh_tr(a):
     return bool(re.search(r"termo de referencia|(?<![a-z])tr(?![a-z])", f.norm((a.get("tipoDocumentoNome") or "") + " " + (a.get("titulo") or ""))))
 
 
+# ----------------------------------------------------------------- Pedido 50: tipo provável do documento (regra fixa, sem IA; provisória: a equipe valida)
+# A ordem das linhas é a precedência no NOME. Texto comparado sem acento e em minúsculas.
+TIPOS_DOCUMENTO = (
+    ("minuta de ata", r"(?=.*\bminuta)(?=.*\bata\b)", r"minuta d[ae] ata\b"),
+    ("minuta de contrato", r"(?=.*\bminuta)(?=.*\bcontrato)", r"minuta d[eo] (termo de )?contrato"),
+    ("relação de itens", r"relacao ?(de |dos )?itens", r"relacao d(e|os) itens"),
+    ("ETP (estudo técnico)", r"\betp\b|estudos? tecnicos?", r"estudo tecnico preliminar"),
+    ("ata", r"\bata\b", r"\bata de registro de precos|\bata da sessao"),
+    ("proposta", r"\bpropostas?\b", r"proposta de precos|proposta comercial"),
+    ("TR (termo de referência)", r"\btr\b|termo ?(de )?referencia", r"termo de referencia"),
+    ("edital", r"\bedital\b", r"\bedital (de\b|n\b|do pregao)"),
+    ("outro", r"\bdfd\b|\baviso\b|\bdespacho\b|\bparecer\b|mapa de riscos", r"formalizacao d[ae] demanda|mapa de riscos"),
+)
+NAO_IDENTIFICADO = "não identificado"
+TIPOS_SEM_TR = ("relação de itens", "ata", "proposta", "minuta de contrato", "minuta de ata")
+ORDEM_TIPO = {"TR (termo de referência)": 0, "edital": 1, "ETP (estudo técnico)": 2, "outro": 3, NAO_IDENTIFICADO: 3,
+              "relação de itens": 4, "ata": 5, "proposta": 6, "minuta de contrato": 7, "minuta de ata": 7}
+
+
+def tipo_provavel(nome, texto=""):
+    """(a) palavras no NOME do arquivo; (b) se o nome não disser nada, a expressão que aparece primeiro nas 2 primeiras páginas."""
+    n = " ".join(re.sub(r"[^a-z0-9]+", " ", f.norm(Path(nome).stem)).split())
+    for tipo, no_nome, _ in TIPOS_DOCUMENTO:
+        if re.search(no_nome, n):
+            return tipo
+    t = " ".join(re.sub(r"[^a-z0-9]+", " ", f.norm(texto)).split())
+    achados = [(m.start(), i, tipo) for i, (tipo, _, no_texto) in enumerate(TIPOS_DOCUMENTO) for m in [re.search(no_texto, t)] if m]
+    return min(achados)[2] if achados else NAO_IDENTIFICADO
+
+
+def ler_inicio_do_documento(caminho):
+    """(texto das 2 primeiras páginas, tem_texto). tem_texto: True, False ou None (não deu para medir: .doc antigo ou arquivo que não abre)."""
+    caminho = Path(caminho)
+    try:
+        if caminho.suffix.lower() == ".pdf":
+            import pdfplumber
+            with pdfplumber.open(caminho, pages=[1, 2]) as d:
+                paginas = [(pg.extract_text() or "") for pg in d.pages]
+        elif caminho.suffix.lower() == ".docx":
+            paginas = f.docx_para_paginas(caminho)[0][:2]
+        else:
+            return "", None
+    except Exception:                       # arquivo ilegível: não afirma nada sobre ele
+        return "", None
+    total = sum(caracteres_por_pagina(paginas))
+    return "\n".join(paginas), bool(paginas) and total >= CARACTERES_MINIMOS_PAGINA * len(paginas)
+
+
+def ordenar_documentos(arquivos, info, preferido=0, preferido_e_tr=False):
+    """Ordem do seletor: com texto (ou não medido) antes de sem texto; depois o tipo. Empate: o 'preferido' (regra do Pedido 33, lista do PNCP) e a ordem original.
+    'info': {arquivo: (tipo, tem_texto)}. O primeiro da lista é o padrão. preferido_e_tr: o PNCP marca o preferido como TR; se nome e texto não disserem
+    o tipo, ele é ordenado como TR (a legenda não muda)."""
+    def posto(i):
+        tipo = info[arquivos[i]][0]
+        return 0 if preferido_e_tr and i == preferido and tipo == NAO_IDENTIFICADO else ORDEM_TIPO[tipo]
+    pos = sorted(range(len(arquivos)), key=lambda i: (info[arquivos[i]][1] is False, posto(i), i != preferido, i))
+    return [arquivos[i] for i in pos]
+
+
 def indice_documento_recorte(pasta, arquivos):
     """Posição do documento em que 'Documento para recortar' abre. 'arquivos' são os PDF/Word baixados em <pasta>, na ordem da lista da tela.
     Os arquivos baixados começam com '<sequencialDocumento>_' (os extraídos de ZIP ficam numa subpasta com esse prefixo); a ligação com a lista do PNCP

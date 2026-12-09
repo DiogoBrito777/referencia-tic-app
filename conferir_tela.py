@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 import conferir_ficha_v2 as cf
+import ferramenta as _fer   # A02: linha_csv_segura
 import formato_v3
 import orcamento_tokens
 
@@ -93,7 +94,7 @@ def conferir_resposta(resposta, paginas, instrucao, item="", prompt_eval_count="
         w = csv.DictWriter(buf, fieldnames=list(linhas[0]) + ["formato_ok", "verificacao_pos_execucao"], delimiter=";")
         w.writeheader()
         for l in linhas:
-            w.writerow({**l, "formato_ok": "sim" if out["formato_ok"] else "não", "verificacao_pos_execucao": out["verificacao"]})
+            w.writerow(_fer.linha_csv_segura({**l, "formato_ok": "sim" if out["formato_ok"] else "não", "verificacao_pos_execucao": out["verificacao"]}))   # A02
     out["csv"] = buf.getvalue().encode("utf-8-sig")
     return out
 

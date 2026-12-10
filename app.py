@@ -1,4 +1,4 @@
-"""Referência TIC – tela (Streamlit) por cima do ferramenta.py.
+"""buscaTR – tela (Streamlit) por cima do ferramenta.py.
 
 Não duplica a lógica: chama as mesmas funções do menu (buscar_por_codigo, buscar_por_nome, opcao_3_baixar,
 opcao_4_recortar, opcao_5_texto_ia), respondendo às perguntas delas automaticamente com o que foi digitado na tela.
@@ -1133,7 +1133,8 @@ def buscar_servico(area, e):
 
 
 # ----------------------------------------------------------------- tela
-st.set_page_config(page_title="Referência TIC", page_icon=":material/search:", layout="wide")   # Pedido 40: ícone da aba
+_ICONE_ABA = Path(__file__).resolve().parent / "assets" / "favicon_64.png"   # Pedido 51: ícone do buscaTR (caminho a partir do app.py; vale local e na nuvem)
+st.set_page_config(page_title="buscaTR", page_icon=(str(_ICONE_ABA) if _ICONE_ABA.is_file() else ":material/search:"), layout="wide")   # Pedido 51: nome e ícone da aba
 
 produtos = f.ler_produtos()
 UNIDADE_TXT = {"GB": "GB", "polegadas": "polegadas", "meses": "meses", "portas": "portas", "MP": "megapixels",
@@ -1244,7 +1245,7 @@ def parar_recorte():
 
 topo = st.container()   # Pedido 42: cabeçalho em largura total (mesmo x e largura do cartão da Etapa 1; antes: coluna central [1, 3, 1], Pedido 13E)
 with topo:
-    st.title("Referência TIC – busca de compras públicas")
+    st.title("buscaTR – busca de compras públicas")
     st.caption("Só dados públicos (PNCP e Compras.gov.br). A busca e os filtros são regras fixas, sem IA. "
                "O resultado apoia a decisão; não substitui a pesquisa de preços formal da Lei 14.133/2021.")
     st.info("Limites: a IA apoia, quem decide é a seção; a busca não usa IA.")

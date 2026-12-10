@@ -1,0 +1,4 @@
+{
+    "Contexto": 32768,
+    "Modelo": "hf.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB:Q4_K_M"
+}

@@ -1,8 +1,8 @@
 # 01 – Visão geral
 
-**Projeto:** Referência TIC – busca de compras públicas de referência para termos de referência (TR) de materiais de TI
+**Projeto:** buscaTR – busca de compras públicas de referência para termos de referência (TR) de materiais de TI
 **Contexto:** Estágio Empresarial 1 – UnDF, em parceria com o CeTI/PMDF
-**Equipe:** Bruno Diogo, Pietra Cardoso, Raissa dos Santos · **Orientação:** Prof. Fernando Madeira
+**Equipe:** Bruno Brito, Pietra Cardoso, Raissa dos Santos · **Orientação:** Prof. Fernando Madeira
 **Atualizado em:** 29/10/2026
 
 ## Problema (premissa a confirmar com a PMDF)

@@ -1,4 +1,4 @@
-# Referência TIC – busca de compras públicas de referência
+# buscaTR – busca de compras públicas de referência
 
 Ferramenta acadêmica (UnDF + CeTI/PMDF) que encontra o código do catálogo de um produto, busca compras públicas homologadas parecidas (últimos 12 meses) com preço e link oficial do PNCP, e prepara o TR para leitura por IA.
 
@@ -17,4 +17,4 @@ Ferramenta acadêmica (UnDF + CeTI/PMDF) que encontra o código do catálogo de 
 8. [Histórico de versões](docs/08_CHANGELOG.md)
 9. [Pendências](docs/09_PENDENCIAS.md)
 
-Equipe: Bruno Diogo, Pietra Cardoso, Raissa dos Santos · Orientação: Prof. Fernando Madeira
+Equipe: Bruno Brito, Pietra Cardoso, Raissa dos Santos · Orientação: Prof. Fernando Madeira

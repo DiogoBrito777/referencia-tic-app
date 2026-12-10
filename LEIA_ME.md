@@ -1,4 +1,4 @@
-# Referência TIC – busca de compras públicas de TIC
+# buscaTR – busca de compras públicas de TIC
 
 Projeto acadêmico (UnDF / PMDF). Busca compras públicas de TIC no **PNCP** e no **Compras.gov.br**, marca se cada item
 atende aos atributos pedidos, baixa os documentos da compra e monta um texto pronto para colar numa IA.
